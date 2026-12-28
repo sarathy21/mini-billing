@@ -11,7 +11,7 @@
   <header>
     <div>
       <h1>Mini Billing</h1>
-      <p id="account" hidden><span id="who"></span> <button id="logout">Log out</button></p>
+      <p id="account" hidden><span id="who"></span> <span id="role" class="badge"></span> <button id="logout">Log out</button></p>
     </div>
   </header>
 
@@ -39,8 +39,8 @@
       <p id="message" role="status"></p>
     </section>
 
-    <section>
-      <h2>Bills</h2>
+    <section id="book">
+      <h2>Bills <span id="count" class="badge"></span></h2>
       <table>
         <thead><tr><th>No.</th><th>Customer</th><th>Amount</th><th id="action" hidden>Action</th></tr></thead>
         <tbody id="bills"></tbody>
@@ -105,7 +105,8 @@
       $("staff").hidden = !me.canInvite;
       $("linkLabel").hidden = true;
       await showBills();
-      $("who").textContent = `${me.name}, ${me.shop} (${me.role})`;
+      $("who").textContent = `${me.name}, ${me.shop}`;
+      $("role").textContent = me.role;
       form.reset();
       say("");
       showScreen(true);
@@ -122,6 +123,7 @@
         return row;
       }));
       $("total").textContent = rupees(bills.reduce((sum, bill) => sum + bill.amount, 0));
+      $("count").textContent = bills.length;
       $("empty").hidden = bills.length > 0;
     }
 

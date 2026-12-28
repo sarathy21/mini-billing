@@ -6,6 +6,8 @@
   --page: #e9edf7;
   --paper: #ffffff;
   --red: #c2262e;
+  --green: #17663a;
+  --tint: #f4f6fc;
 }
 
 * { box-sizing: border-box; }
@@ -41,8 +43,23 @@ main {
   align-items: start;
 }
 
-section { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 24px; }
+section { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 24px; box-shadow: 0 1px 3px rgb(29 43 94 / 10%); }
 h2 { margin: 0 0 16px; font-size: 18px; }
+
+.badge { padding: 2px 10px; border-radius: 99px; background: var(--page); color: var(--ink); font-size: 14px; font-weight: 600; }
+#role { text-transform: capitalize; }
+
+/* Left column: form, then "Add a cashier". Right column: the bills, as tall as they need. */
+#billing { grid-template-rows: auto 1fr; }
+#book { grid-column: 2; grid-row: 1 / span 2; position: relative; padding-top: 44px; }
+/* The torn-off edge of a bill book: a row of punched holes */
+#book::before {
+  content: "";
+  position: absolute;
+  inset: 12px 16px auto;
+  height: 10px;
+  background: radial-gradient(circle, var(--page) 4px, transparent 4.5px) center / 20px 10px repeat-x;
+}
 
 label { display: block; margin-bottom: 16px; font-weight: 600; }
 input {
@@ -74,7 +91,8 @@ button:hover, .button:hover { background: #2c3f85; }
 .facebook:hover { background: #0f4f9f; }
 :focus-visible { outline: 3px solid #7f9cff; outline-offset: 2px; }
 
-#message { min-height: 24px; margin: 12px 0 0; }
+#message { min-height: 24px; margin: 12px 0 0; font-weight: 600; }
+#message:not(.error) { color: var(--green); }
 
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 12px 8px; border-bottom: 1px solid var(--line); text-align: left; }
@@ -85,16 +103,19 @@ th:nth-child(3), td:nth-child(3), #total { text-align: right; white-space: nowra
 tfoot tr { border-top: 2px solid var(--ink); }
 tfoot th { border-bottom: 0; font-size: 18px; }
 td:nth-child(4), #action { width: 1%; padding-left: 16px; }
-.delete { white-space: nowrap; padding: 4px 10px; border: 1px solid var(--red); background: none; color: var(--red); font-size: 14px; }
+tbody tr:hover { background: var(--tint); }
+.delete { white-space: nowrap; padding: 4px 10px; border: 1px solid transparent; background: none; color: var(--red); font-size: 14px; }
 .delete:hover { background: var(--red); color: #fff; }
 
-#staff { grid-column: 1 / -1; }
 #staff p { margin: 0 0 16px; color: var(--muted); }
-#staff button { width: auto; padding: 12px 20px; }
+#staff button { border: 1px solid var(--ink); background: none; color: var(--ink); }
+#staff button:hover { background: var(--tint); }
 #linkLabel { margin: 16px 0 0; }
 #empty { margin: 16px 0 0; color: var(--muted); }
 
 /* On a phone, put the form above the bills */
 @media (max-width: 720px) {
   main { grid-template-columns: 1fr; margin: 16px auto; padding: 0 16px; }
+  section { padding: 16px; }
+  #book { grid-column: auto; grid-row: auto; }
 }
