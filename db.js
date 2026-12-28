@@ -20,7 +20,29 @@ db.exec(`
     provider_id TEXT    NOT NULL, -- their id there; names can change, this never does
     name        TEXT    NOT NULL,
     tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+    role        TEXT    NOT NULL CHECK (role IN ('owner', 'cashier')),
     UNIQUE (provider, provider_id)
+  );
+`);
+
+const columnsOf = (table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+
+// Part 3 users had no role. Each was alone in their shop, so they become its owner.
+if (!columnsOf("users").includes("role")) {
+  db.exec(`
+    BEGIN;
+    ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'cashier' CHECK (role IN ('owner', 'cashier'));
+    UPDATE users SET role = 'owner';
+    COMMIT;
+  `);
+}
+
+// Invites: one-time links that let a cashier join a shop
+db.exec(`
+  CREATE TABLE IF NOT EXISTS invites (
+    token      TEXT    PRIMARY KEY,
+    tenant_id  INTEGER NOT NULL REFERENCES tenants(id),
+    expires_at INTEGER NOT NULL
   );
 `);
 
@@ -31,12 +53,13 @@ const createBills = `
     bill_no   INTEGER NOT NULL,                        -- each shop counts 1, 2, 3...
     customer  TEXT    NOT NULL,
     amount    INTEGER NOT NULL,
+    deleted   INTEGER NOT NULL DEFAULT 0,              -- 1 = hidden, but its number is never reused
     UNIQUE (tenant_id, bill_no)                        -- no repeated number inside a shop
   );
 `;
 
 // Tables made by an older version have no bill_no. Rebuild them and keep every bill.
-const columns = db.prepare("PRAGMA table_info(bills)").all().map((c) => c.name);
+const columns = columnsOf("bills");
 
 if (columns.length > 0 && !columns.includes("bill_no")) {
   // Part 1 bills had no owner either, so they go to Shop A (id 1)
@@ -54,4 +77,9 @@ if (columns.length > 0 && !columns.includes("bill_no")) {
   `);
 } else {
   db.exec(createBills);
+}
+
+// Part 3 bills could not be deleted
+if (!columnsOf("bills").includes("deleted")) {
+  db.exec("ALTER TABLE bills ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0");
 }

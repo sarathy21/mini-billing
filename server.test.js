@@ -32,9 +32,9 @@ before(async () => {
 });
 after(() => server.close());
 
-function call(path, { cookie = "", body } = {}) {
+function call(path, { cookie = "", body, method = body ? "POST" : "GET" } = {}) {
   return fetch(`http://127.0.0.1:${server.address().port}${path}`, {
-    method: body ? "POST" : "GET",
+    method,
     redirect: "manual",
     headers: { "Content-Type": "application/json", cookie },
     body: body && JSON.stringify(body),
@@ -51,10 +51,10 @@ async function start() {
   return { url, state: url.searchParams.get("state"), cookie: cookieFrom(res, "oauth") };
 }
 
-async function login(githubId) {
+async function login(githubId, invite = "") {
   const { url, state, cookie } = await start();
   challenges.set(String(githubId), url.searchParams.get("code_challenge"));
-  const res = await call(`/auth/github/callback?code=${githubId}&state=${state}`, { cookie });
+  const res = await call(`/auth/github/callback?code=${githubId}&state=${state}`, { cookie: [cookie, invite].filter(Boolean).join("; ") });
   assert.equal(res.headers.get("location"), "/");
   return cookieFrom(res, "session");
 }
@@ -105,8 +105,8 @@ test("logout ends the session", async () => {
 });
 
 test("the same person always gets the same shop, a new person never joins it", async () => {
-  assert.deepEqual(await me(await login(11)), { name: "user11", shop: "Shop A" });
-  assert.deepEqual(await me(await login(11)), { name: "user11", shop: "Shop A" });
+  assert.equal((await me(await login(11))).shop, "Shop A");
+  assert.equal((await me(await login(11))).shop, "Shop A");
   assert.equal((await me(await login(22))).shop, "Shop B");
   assert.equal((await me(await login(33))).shop, "user33's shop");
 });
@@ -131,7 +131,64 @@ test("a login that fails gives no session", async () => {
   };
   for (const [name, [query, cookies]] of Object.entries(attempts)) {
     const res = await call(`/auth/github/callback${query}`, { cookie: cookies });
-    assert.equal(res.headers.get("location"), "/?error=login", name);
+    assert.equal(res.headers.get("location"), "/?message=login", name);
     assert.equal(cookieFrom(res, "session"), undefined, name);
   }
+});
+
+// The owner makes a link, and we open it like the new cashier would
+async function openInvite(ownerCookie) {
+  const { path } = await (await call("/api/invites", { cookie: ownerCookie, body: {} })).json();
+  return { path, cookie: cookieFrom(await call(path), "invite") };
+}
+
+test("a cashier can create bills, but not delete them or invite people", async () => {
+  const owner = await login(11);
+  const cashier = await login(44, (await openInvite(owner)).cookie);
+  const { shop, role } = await me(cashier);
+  assert.deepEqual({ shop, role }, { shop: "Shop A", role: "cashier" });
+
+  const res = await call("/api/bills", { cookie: cashier, body: { customer: "Kumar", amount: 50 } });
+  assert.equal(res.status, 201);
+  const path = `/api/bills/${(await res.json()).bill_no}`;
+
+  // Calling the backend directly, without any button
+  assert.equal((await call(path, { cookie: cashier, method: "DELETE" })).status, 403);
+  assert.equal((await call("/api/invites", { cookie: cashier, body: {} })).status, 403);
+  assert.equal((await call(path, { method: "DELETE" })).status, 401);
+  assert.ok((await customers(owner)).includes("Kumar"));
+
+  assert.equal((await call(path, { cookie: owner, method: "DELETE" })).status, 204);
+  assert.ok(!(await customers(owner)).includes("Kumar"));
+});
+
+test("an owner can't delete another shop's bill", async () => {
+  const shopA = await login(11);
+  const shopB = await login(22);
+  const save = async () =>
+    (await (await call("/api/bills", { cookie: shopA, body: { customer: "Only A", amount: 5 } })).json()).bill_no;
+
+  const billNo = await save();
+  assert.equal((await call(`/api/bills/${billNo}`, { cookie: shopB, method: "DELETE" })).status, 404);
+  assert.ok((await customers(shopA)).includes("Only A"));
+
+  // The number of a deleted bill is never used again
+  await call(`/api/bills/${billNo}`, { cookie: shopA, method: "DELETE" });
+  assert.equal(await save(), billNo + 1);
+});
+
+test("an invite works once and never moves an existing user", async () => {
+  const owner = await login(11);
+  const { path, cookie } = await openInvite(owner);
+
+  assert.equal((await me(await login(22, cookie))).shop, "Shop B"); // already has a shop
+  assert.equal((await me(await login(55, cookie))).shop, "Shop A");
+
+  // Second use: the link is dead, and the saved cookie gives no login either
+  assert.equal((await call(path)).headers.get("location"), "/?message=invite");
+  const { url, state, cookie: oauth } = await start();
+  challenges.set("66", url.searchParams.get("code_challenge"));
+  const res = await call(`/auth/github/callback?code=66&state=${state}`, { cookie: `${oauth}; ${cookie}` });
+  assert.equal(res.headers.get("location"), "/?message=invite");
+  assert.equal(cookieFrom(res, "session"), undefined);
 });

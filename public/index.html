@@ -41,11 +41,18 @@
     <section>
       <h2>Bills</h2>
       <table>
-        <thead><tr><th>No.</th><th>Customer</th><th>Amount</th></tr></thead>
+        <thead><tr><th>No.</th><th>Customer</th><th>Amount</th><th id="action" hidden>Action</th></tr></thead>
         <tbody id="bills"></tbody>
         <tfoot><tr><th colspan="2">Total</th><th id="total"></th></tr></tfoot>
       </table>
       <p id="empty" hidden>No bills yet. Save your first one with the form.</p>
+    </section>
+
+    <section id="staff" hidden>
+      <h2>Add a cashier</h2>
+      <p>Send this link to your new cashier. It works once, for 24 hours.</p>
+      <button id="invite">Create invite link</button>
+      <label id="linkLabel" hidden>Invite link <input id="link" readonly></label>
     </section>
   </main>
 
@@ -54,7 +61,11 @@
     const form = $("form");
     const rupees = (amount) => "₹" + amount.toLocaleString("en-IN"); // 150000 -> ₹1,50,000
 
-    const errors = {
+    let me; // the logged-in user: name, role, shop and what they can do
+
+    const messages = {
+      welcome: "You are invited as a cashier. Log in to join the shop.",
+      invite: "This invite link was already used or is too old. Ask the owner for a new one.",
       login: "Login did not finish. Please try again.",
       setup: "GitHub login is not set up yet. Follow the README to fill in the .env file.",
     };
@@ -66,9 +77,9 @@
 
     // Ask the backend for something, and stop with a clear message if it fails.
     // The browser sends our session cookie by itself, so we never send a shop id with a bill.
-    async function api(path, body) {
+    async function api(path, body, method = "POST") {
       const res = await fetch(path, body && {
-        method: "POST",
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
@@ -83,12 +94,17 @@
       $("billing").hidden = !loggedIn;
       $("account").hidden = !loggedIn;
       $("problem").textContent = "";
+      $("problem").className = "error";
     }
 
     async function showBilling() {
-      const me = await api("/api/me");
+      me = await api("/api/me");
+      // Hiding buttons is only for a clean page. The backend checks the role again.
+      $("action").hidden = !me.canDelete;
+      $("staff").hidden = !me.canInvite;
+      $("linkLabel").hidden = true;
       await showBills();
-      $("who").textContent = `${me.name}, ${me.shop}`;
+      $("who").textContent = `${me.name}, ${me.shop} (${me.role})`;
       form.reset();
       say("");
       showScreen(true);
@@ -101,10 +117,25 @@
         for (const text of [bill.bill_no, bill.customer, rupees(bill.amount)]) {
           row.insertCell().textContent = text;
         }
+        if (me.canDelete) row.insertCell().append(deleteButton(bill));
         return row;
       }));
       $("total").textContent = rupees(bills.reduce((sum, bill) => sum + bill.amount, 0));
       $("empty").hidden = bills.length > 0;
+    }
+
+    function deleteButton(bill) {
+      const button = document.createElement("button");
+      button.className = "delete";
+      button.textContent = "Delete";
+      button.setAttribute("aria-label", `Delete bill ${bill.bill_no}`);
+      button.onclick = () => run(async () => {
+        if (!confirm(`Delete bill ${bill.bill_no} for ${bill.customer}?`)) return;
+        await api(`/api/bills/${bill.bill_no}`, {}, "DELETE");
+        say(`Bill ${bill.bill_no} deleted`);
+        await showBills();
+      });
+      return button;
     }
 
     // Run something and show the error at the top if it fails
@@ -113,6 +144,13 @@
     $("logout").onclick = () => run(async () => {
       await api("/api/logout", {});
       showScreen(false);
+    });
+
+    $("invite").onclick = () => run(async () => {
+      const { path } = await api("/api/invites", {});
+      $("link").value = location.origin + path;
+      $("linkLabel").hidden = false;
+      $("link").select(); // ready to copy
     });
 
     form.addEventListener("submit", async (event) => {
@@ -136,9 +174,10 @@
       const res = await fetch("/api/me");
       if (res.ok) return showBilling();
       showScreen(false);
-      // The backend adds ?error=... to the address when a login fails
-      const reason = new URLSearchParams(location.search).get("error");
-      if (reason) $("problem").textContent = errors[reason] ?? errors.login;
+      // The backend adds ?message=... to the address when it has something to tell
+      const reason = new URLSearchParams(location.search).get("message");
+      if (reason) $("problem").textContent = messages[reason] ?? messages.login;
+      $("problem").classList.toggle("error", reason !== "welcome");
     });
   </script>
 </body>

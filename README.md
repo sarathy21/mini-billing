@@ -60,13 +60,34 @@ Browser                    Our backend                 GitHub
 - **Least privilege:** we ask for no scopes, so we see only the public profile.
 - **Token:** used once to learn who the user is, then thrown away.
 
-Practice rule: the first person to log in gets Shop A, the second gets Shop B, and
-later people get a new shop.
+Practice rule: the first person to log in owns Shop A, the second owns Shop B, and
+later people own a new shop.
+
+## Roles and permissions
+
+| Action | Permission | Cashier | Owner |
+|---|---|---|---|
+| See bills | `bill:read` | Yes | Yes |
+| Create a bill | `bill:create` | Yes | Yes |
+| Delete a bill | `bill:delete` | No | Yes |
+| Invite a cashier | `staff:invite` | No | Yes |
+
+Every request passes three checks on the backend:
+
+1. Is the user logged in? If not: `401`.
+2. Does their role allow it? If not: `403`.
+3. Does the bill belong to their shop? If not: `404`.
+
+- **The backend decides:** the page hides buttons, but that is not security.
+  `server.test.js` proves that a cashier can't delete a bill by calling the backend directly.
+- **One place for the rules:** `permissions.js`.
+- **Joining a shop:** the owner creates an invite link. It works once, for 24 hours.
+- **Deleted bills:** they are hidden, not erased, so a bill number is never used twice.
 
 ## Progress
 
 - [x] Part 1: System design (frontend, backend, database)
 - [x] Part 2: Multi-tenant (each shop sees only its own bills)
 - [x] Part 3: OAuth 2.0 login
-- [ ] Part 4: Roles and permissions
+- [x] Part 4: Roles and permissions
 - [ ] Part 5: Facebook Login
