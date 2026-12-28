@@ -1,0 +1,76 @@
+/* Look and feel, inspired by a printed bill book: blue ink, red bill numbers */
+:root {
+  --ink: #1d2b5e;
+  --muted: #5b6688;
+  --line: #cfd6ea;
+  --page: #e9edf7;
+  --paper: #ffffff;
+  --red: #c2262e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+}
+
+header { background: var(--ink); color: #fff; padding: 20px 24px; }
+header h1 { margin: 0 auto; max-width: 960px; font-size: 22px; }
+
+main {
+  max-width: 1008px;
+  margin: 32px auto;
+  padding: 0 24px;
+  display: grid;
+  grid-template-columns: 320px 1fr; /* form on the left, bills on the right */
+  gap: 24px;
+  align-items: start;
+}
+
+section { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 24px; }
+h2 { margin: 0 0 16px; font-size: 18px; }
+
+label { display: block; margin-bottom: 16px; font-weight: 600; }
+input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid #8a94b5;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+}
+button {
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover { background: #2c3f85; }
+:focus-visible { outline: 3px solid #7f9cff; outline-offset: 2px; }
+
+#message { min-height: 24px; margin: 12px 0 0; }
+#message.error { color: var(--red); }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 12px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+thead th { color: var(--muted); font-size: 14px; }
+td { overflow-wrap: anywhere; }
+td:first-child { color: var(--red); font-weight: 600; white-space: nowrap; }
+th:last-child, td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+tfoot th { border-bottom: 0; border-top: 2px solid var(--ink); font-size: 18px; }
+#empty { margin: 16px 0 0; color: var(--muted); }
+
+/* On a phone, put the form above the bills */
+@media (max-width: 720px) {
+  main { grid-template-columns: 1fr; margin: 16px auto; padding: 0 16px; }
+}

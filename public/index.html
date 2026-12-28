@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<!-- FRONTEND: the dining table. What the user sees and clicks. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini Billing</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1>Mini Billing</h1></header>
+
+  <main>
+    <section>
+      <h2>New bill</h2>
+      <form id="form">
+        <label>Customer <input name="customer" autocomplete="off" required></label>
+        <label>Amount (₹) <input name="amount" type="number" min="1" step="1" required></label>
+        <button>Save bill</button>
+      </form>
+      <p id="message" role="status"></p>
+    </section>
+
+    <section>
+      <h2>Bills</h2>
+      <table>
+        <thead><tr><th>No.</th><th>Customer</th><th>Amount</th></tr></thead>
+        <tbody id="bills"></tbody>
+        <tfoot><tr><th colspan="2">Total</th><th id="total"></th></tr></tfoot>
+      </table>
+      <p id="empty" hidden>No bills yet. Save your first one with the form.</p>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("form");
+    const message = document.getElementById("message");
+    const rupees = (amount) => "₹" + amount.toLocaleString("en-IN"); // 150000 -> ₹1,50,000
+
+    function say(text, isError = false) {
+      message.textContent = text;
+      message.className = isError ? "error" : "";
+    }
+
+    // Ask the backend for something, and stop with a clear message if it fails
+    async function api(options) {
+      const res = await fetch("/api/bills", options);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      return data;
+    }
+
+    async function showBills() {
+      const bills = await api();
+      document.getElementById("bills").replaceChildren(...bills.map((bill) => {
+        const row = document.createElement("tr");
+        for (const text of [bill.id, bill.customer, rupees(bill.amount)]) {
+          row.insertCell().textContent = text;
+        }
+        return row;
+      }));
+      const total = bills.reduce((sum, bill) => sum + bill.amount, 0);
+      document.getElementById("total").textContent = rupees(total);
+      document.getElementById("empty").hidden = bills.length > 0;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault(); // stop the page from reloading
+      try {
+        await api({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customer: form.customer.value,
+            amount: Number(form.amount.value),
+          }),
+        });
+        form.reset();
+        form.customer.focus(); // ready for the next bill
+        say("Bill saved");
+        await showBills();
+      } catch (error) {
+        say(error.message, true);
+      }
+    });
+
+    showBills().catch((error) => say(error.message, true));
+  </script>
+</body>
+</html>
