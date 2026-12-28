@@ -70,6 +70,8 @@ button, .button {
   cursor: pointer;
 }
 button:hover, .button:hover { background: #2c3f85; }
+.facebook { margin-top: 12px; background: #1662c4; }
+.facebook:hover { background: #0f4f9f; }
 :focus-visible { outline: 3px solid #7f9cff; outline-offset: 2px; }
 
 #message { min-height: 24px; margin: 12px 0 0; }

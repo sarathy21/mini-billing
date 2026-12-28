@@ -5,10 +5,12 @@ import { createHash } from "node:crypto";
 process.env.DB_FILE = ":memory:"; // use a temporary database, not the real one
 process.env.GITHUB_CLIENT_ID = "test-id";
 process.env.GITHUB_CLIENT_SECRET = "test-secret";
+process.env.FACEBOOK_APP_ID = "test-id";
+process.env.FACEBOOK_APP_SECRET = "test-secret";
 const { app } = await import("./server.js");
 
-// A pretend GitHub, so the tests need no internet and no real account.
-// The code we send is the user's id: code "11" logs in GitHub user 11.
+// A pretend GitHub and Facebook, so the tests need no internet and no real account.
+// The code we send is the user's id: code "11" logs in user 11.
 const realFetch = globalThis.fetch;
 const challenges = new Map();
 globalThis.fetch = async (url, options) => {
@@ -21,6 +23,15 @@ globalThis.fetch = async (url, options) => {
   if (url === "https://api.github.com/user") {
     const id = Number(options.headers.Authorization.replace("Bearer ", ""));
     return Response.json({ id, login: `user${id}`, name: null });
+  }
+  if (String(url).startsWith("https://graph.facebook.com/v26.0/oauth/access_token?")) {
+    const sent = new URL(url).searchParams;
+    if (sent.get("client_secret") !== "test-secret") return Response.json({ error: {} }, { status: 400 });
+    return Response.json({ access_token: sent.get("code") });
+  }
+  if (url === "https://graph.facebook.com/v26.0/me?fields=id,name") {
+    const id = options.headers.Authorization.replace("Bearer ", "");
+    return Response.json({ id, name: `Facebook ${id}` });
   }
   return realFetch(url, options);
 };
@@ -44,17 +55,19 @@ function call(path, { cookie = "", body, method = body ? "POST" : "GET" } = {}) 
 const cookieFrom = (res, name) =>
   res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))?.split(";")[0];
 
-// Step 1 of the login: returns the address of GitHub's page and our cookie
-async function start() {
-  const res = await call("/auth/github");
+// Step 1 of the login: returns the address of the login page and our cookie
+async function start(provider = "github") {
+  const res = await call(`/auth/${provider}`);
   const url = new URL(res.headers.get("location"));
   return { url, state: url.searchParams.get("state"), cookie: cookieFrom(res, "oauth") };
 }
 
-async function login(githubId, invite = "") {
-  const { url, state, cookie } = await start();
-  challenges.set(String(githubId), url.searchParams.get("code_challenge"));
-  const res = await call(`/auth/github/callback?code=${githubId}&state=${state}`, { cookie: [cookie, invite].filter(Boolean).join("; ") });
+async function login(id, invite = "", provider = "github") {
+  const { url, state, cookie } = await start(provider);
+  challenges.set(String(id), url.searchParams.get("code_challenge"));
+  const res = await call(`/auth/${provider}/callback?code=${id}&state=${state}`, {
+    cookie: [cookie, invite].filter(Boolean).join("; "),
+  });
   assert.equal(res.headers.get("location"), "/");
   return cookieFrom(res, "session");
 }
@@ -191,4 +204,28 @@ test("an invite works once and never moves an existing user", async () => {
   const res = await call(`/auth/github/callback?code=66&state=${state}`, { cookie: `${oauth}; ${cookie}` });
   assert.equal(res.headers.get("location"), "/?message=invite");
   assert.equal(cookieFrom(res, "session"), undefined);
+});
+
+test("Facebook login works, and is never mixed up with GitHub", async () => {
+  const { url, state, cookie } = await start("facebook");
+  assert.equal(url.host, "www.facebook.com");
+  assert.equal(url.searchParams.get("scope"), "public_profile");
+  assert.ok(!url.href.includes("test-secret"));
+
+  // The same id number on Facebook is a different person from GitHub user 11
+  const facebookUser = await me(await login(11, "", "facebook"));
+  assert.equal(facebookUser.name, "Facebook 11");
+  assert.notEqual(facebookUser.shop, "Shop A");
+
+  // A Facebook user can also join as a cashier
+  const { cookie: invite } = await openInvite(await login(11));
+  const cashier = await me(await login(77, invite, "facebook"));
+  assert.deepEqual([cashier.shop, cashier.role], ["Shop A", "cashier"]);
+
+  // A login started with Facebook can't be finished on the GitHub address
+  const res = await call(`/auth/github/callback?code=11&state=${state}`, { cookie });
+  assert.equal(res.headers.get("location"), "/?message=login");
+
+  assert.equal((await call("/auth/unknown")).status, 404);
+  assert.equal((await call("/auth/constructor")).status, 404);
 });

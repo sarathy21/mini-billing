@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import { db } from "./db.js";
 import { can } from "./permissions.js";
-import { finishLogin, isConfigured, startLogin } from "./oauth.js";
+import { finishLogin, isConfigured, isProvider, startLogin } from "./oauth.js";
 
 export const app = express();
 app.use(express.json()); // lets us read JSON sent by the browser
@@ -81,26 +81,30 @@ app.get("/invite/:token", (req, res) => {
   res.redirect("/?message=welcome");
 });
 
-// OAuth step 1: send the user to GitHub
-app.get("/auth/github", (req, res) => {
-  if (!isConfigured()) return res.redirect("/?message=setup");
-  const { url, state, verifier } = startLogin();
-  // Remember state and verifier in this browser for 10 minutes
-  res.cookie("oauth", `${state}.${verifier}`, { ...cookieOptions, maxAge: 10 * 60 * 1000 });
+// OAuth step 1: send the user to GitHub or Facebook
+app.get("/auth/:provider", (req, res, next) => {
+  const { provider } = req.params;
+  if (!isProvider(provider)) return next(); // not ours, so a normal 404
+  if (!isConfigured(provider)) return res.redirect("/?message=setup");
+  const { url, state, verifier } = startLogin(provider);
+  // Remember this login in this browser for 10 minutes
+  res.cookie("oauth", `${provider}.${state}.${verifier}`, { ...cookieOptions, maxAge: 10 * 60 * 1000 });
   res.redirect(url);
 });
 
-// OAuth step 2: GitHub sends the user back here with a one-time code
-app.get("/auth/github/callback", async (req, res) => {
-  const [state, verifier] = (getCookie(req, "oauth") ?? "").split(".");
+// OAuth step 2: they send the user back here with a one-time code
+app.get("/auth/:provider/callback", async (req, res) => {
+  const [provider, state, verifier] = (getCookie(req, "oauth") ?? "").split(".");
   res.clearCookie("oauth");
   const { code } = req.query;
-  // No code means the user clicked Cancel. A wrong state means we didn't start this login.
-  if (typeof code !== "string" || !state || req.query.state !== state) return res.redirect("/?message=login");
+  // No code means the user clicked Cancel. A wrong state or provider means we didn't start this login.
+  if (typeof code !== "string" || !state || req.query.state !== state || req.params.provider !== provider) {
+    return res.redirect("/?message=login");
+  }
 
   try {
-    const person = await finishLogin(code, verifier);
-    const userId = findOrCreateUser("github", person, getCookie(req, "invite"));
+    const person = await finishLogin(provider, code, verifier);
+    const userId = findOrCreateUser(provider, person, getCookie(req, "invite"));
     res.clearCookie("invite");
     if (!userId) return res.redirect("/?message=invite");
 
@@ -109,7 +113,7 @@ app.get("/auth/github/callback", async (req, res) => {
     res.cookie("session", sessionId, cookieOptions);
     res.redirect("/");
   } catch (error) {
-    console.error("GitHub login failed:", error.message);
+    console.error("Login failed:", error.message);
     res.redirect("/?message=login");
   }
 });
