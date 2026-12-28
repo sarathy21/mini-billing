@@ -8,9 +8,26 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header><h1>Mini Billing</h1></header>
+  <header>
+    <div>
+      <h1>Mini Billing</h1>
+      <p id="account" hidden><strong id="shop"></strong> <button id="logout">Switch shop</button></p>
+    </div>
+  </header>
 
-  <main>
+  <p id="problem" class="error" role="alert"></p>
+
+  <!-- Shown before login -->
+  <main id="login" class="narrow" hidden>
+    <section>
+      <h2>Choose your shop</h2>
+      <p>Practice login without a password.</p>
+      <div id="shops"></div>
+    </section>
+  </main>
+
+  <!-- Shown after login -->
+  <main id="billing" hidden>
     <section>
       <h2>New bill</h2>
       <form id="form">
@@ -33,47 +50,86 @@
   </main>
 
   <script>
-    const form = document.getElementById("form");
-    const message = document.getElementById("message");
+    const $ = (id) => document.getElementById(id);
+    const form = $("form");
     const rupees = (amount) => "₹" + amount.toLocaleString("en-IN"); // 150000 -> ₹1,50,000
 
     function say(text, isError = false) {
-      message.textContent = text;
-      message.className = isError ? "error" : "";
+      $("message").textContent = text;
+      $("message").className = isError ? "error" : "";
     }
 
-    // Ask the backend for something, and stop with a clear message if it fails
-    async function api(options) {
-      const res = await fetch("/api/bills", options);
-      const data = await res.json();
+    // Ask the backend for something, and stop with a clear message if it fails.
+    // The browser sends our session cookie by itself, so we never send a shop id with a bill.
+    async function api(path, body) {
+      const res = await fetch(path, body && {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = res.status === 204 ? null : await res.json();
+      if (res.status === 401) await showLogin();
       if (!res.ok) throw new Error(data.error);
       return data;
     }
 
+    function showScreen(loggedIn) {
+      $("login").hidden = loggedIn;
+      $("billing").hidden = !loggedIn;
+      $("account").hidden = !loggedIn;
+      $("problem").textContent = "";
+    }
+
+    async function showLogin() {
+      const shops = await api("/api/shops");
+      $("shops").replaceChildren(...shops.map((shop) => {
+        const button = document.createElement("button");
+        button.textContent = shop.name;
+        button.onclick = () => run(async () => {
+          await api("/api/login", { shopId: shop.id });
+          await showBilling();
+        });
+        return button;
+      }));
+      showScreen(false);
+    }
+
+    async function showBilling() {
+      const shop = await api("/api/me");
+      await showBills();
+      $("shop").textContent = shop.name;
+      form.reset();
+      say("");
+      showScreen(true);
+    }
+
     async function showBills() {
-      const bills = await api();
-      document.getElementById("bills").replaceChildren(...bills.map((bill) => {
+      const bills = await api("/api/bills");
+      $("bills").replaceChildren(...bills.map((bill) => {
         const row = document.createElement("tr");
-        for (const text of [bill.id, bill.customer, rupees(bill.amount)]) {
+        for (const text of [bill.bill_no, bill.customer, rupees(bill.amount)]) {
           row.insertCell().textContent = text;
         }
         return row;
       }));
-      const total = bills.reduce((sum, bill) => sum + bill.amount, 0);
-      document.getElementById("total").textContent = rupees(total);
-      document.getElementById("empty").hidden = bills.length > 0;
+      $("total").textContent = rupees(bills.reduce((sum, bill) => sum + bill.amount, 0));
+      $("empty").hidden = bills.length > 0;
     }
+
+    // Run something and show the error at the top if it fails
+    const run = (action) => action().catch((error) => { $("problem").textContent = error.message; });
+
+    $("logout").onclick = () => run(async () => {
+      await api("/api/logout", {});
+      await showLogin();
+    });
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault(); // stop the page from reloading
       try {
-        await api({
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            customer: form.customer.value,
-            amount: Number(form.amount.value),
-          }),
+        await api("/api/bills", {
+          customer: form.customer.value,
+          amount: Number(form.amount.value),
         });
         form.reset();
         form.customer.focus(); // ready for the next bill
@@ -84,7 +140,11 @@
       }
     });
 
-    showBills().catch((error) => say(error.message, true));
+    // On opening the page: already logged in, or not?
+    run(async () => {
+      const res = await fetch("/api/me");
+      await (res.ok ? showBilling() : showLogin());
+    });
   </script>
 </body>
 </html>
