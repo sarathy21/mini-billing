@@ -11,7 +11,7 @@
   <header>
     <div>
       <h1>Mini Billing</h1>
-      <p id="account" hidden><strong id="shop"></strong> <button id="logout">Switch shop</button></p>
+      <p id="account" hidden><span id="who"></span> <button id="logout">Log out</button></p>
     </div>
   </header>
 
@@ -20,9 +20,9 @@
   <!-- Shown before login -->
   <main id="login" class="narrow" hidden>
     <section>
-      <h2>Choose your shop</h2>
-      <p>Practice login without a password.</p>
-      <div id="shops"></div>
+      <h2>Log in</h2>
+      <p>You log in on GitHub's own page. We never see your password.</p>
+      <a class="button" href="/auth/github">Continue with GitHub</a>
     </section>
   </main>
 
@@ -54,6 +54,11 @@
     const form = $("form");
     const rupees = (amount) => "₹" + amount.toLocaleString("en-IN"); // 150000 -> ₹1,50,000
 
+    const errors = {
+      login: "Login did not finish. Please try again.",
+      setup: "GitHub login is not set up yet. Follow the README to fill in the .env file.",
+    };
+
     function say(text, isError = false) {
       $("message").textContent = text;
       $("message").className = isError ? "error" : "";
@@ -68,7 +73,7 @@
         body: JSON.stringify(body),
       });
       const data = res.status === 204 ? null : await res.json();
-      if (res.status === 401) await showLogin();
+      if (res.status === 401) showScreen(false);
       if (!res.ok) throw new Error(data.error);
       return data;
     }
@@ -80,24 +85,10 @@
       $("problem").textContent = "";
     }
 
-    async function showLogin() {
-      const shops = await api("/api/shops");
-      $("shops").replaceChildren(...shops.map((shop) => {
-        const button = document.createElement("button");
-        button.textContent = shop.name;
-        button.onclick = () => run(async () => {
-          await api("/api/login", { shopId: shop.id });
-          await showBilling();
-        });
-        return button;
-      }));
-      showScreen(false);
-    }
-
     async function showBilling() {
-      const shop = await api("/api/me");
+      const me = await api("/api/me");
       await showBills();
-      $("shop").textContent = shop.name;
+      $("who").textContent = `${me.name}, ${me.shop}`;
       form.reset();
       say("");
       showScreen(true);
@@ -121,7 +112,7 @@
 
     $("logout").onclick = () => run(async () => {
       await api("/api/logout", {});
-      await showLogin();
+      showScreen(false);
     });
 
     form.addEventListener("submit", async (event) => {
@@ -143,7 +134,11 @@
     // On opening the page: already logged in, or not?
     run(async () => {
       const res = await fetch("/api/me");
-      await (res.ok ? showBilling() : showLogin());
+      if (res.ok) return showBilling();
+      showScreen(false);
+      // The backend adds ?error=... to the address when a login fails
+      const reason = new URLSearchParams(location.search).get("error");
+      if (reason) $("problem").textContent = errors[reason] ?? errors.login;
     });
   </script>
 </body>

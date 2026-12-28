@@ -12,6 +12,18 @@ db.exec(`
   INSERT OR IGNORE INTO tenants (id, name) VALUES (1, 'Shop A'), (2, 'Shop B');
 `);
 
+// Users: the people who log in. Each one belongs to a shop.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id          INTEGER PRIMARY KEY,
+    provider    TEXT    NOT NULL, -- where they log in, for example 'github'
+    provider_id TEXT    NOT NULL, -- their id there; names can change, this never does
+    name        TEXT    NOT NULL,
+    tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+    UNIQUE (provider, provider_id)
+  );
+`);
+
 const createBills = `
   CREATE TABLE IF NOT EXISTS bills (
     id        INTEGER PRIMARY KEY,                     -- our own number, never shown
